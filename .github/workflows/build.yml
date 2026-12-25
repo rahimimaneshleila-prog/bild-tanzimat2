@@ -1,0 +1,43 @@
+name: build-mod
+on: [push, workflow_dispatch]
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Find the project (unzips an uploaded zip if needed)
+        run: |
+          find_project() { find . -name build.gradle -o -name build.gradle.kts | awk '{print length, $0}' | sort -n | head -1 | cut -d' ' -f2-; }
+          f=$(find_project)
+          if [ -z "$f" ]; then
+            for z in *.zip; do [ -f "$z" ] && unzip -oq "$z" -d unzipped; done
+            f=$(find_project)
+          fi
+          if [ -z "$f" ]; then echo "build.gradle not found: upload the mod files or its zip"; exit 1; fi
+          echo "PROJECT=$(dirname "$f")" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.14.3' }
+
+      - name: Build
+        run: |
+          cd "$PROJECT"
+          if [ -f gradlew ] && [ -f gradle/wrapper/gradle-wrapper.jar ]; then
+            bash gradlew build --stacktrace --console=plain
+          else
+            gradle build --stacktrace --console=plain
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mod-jar
+          path: ${{ env.PROJECT }}/build/libs/*.jar
+          if-no-files-found: error
